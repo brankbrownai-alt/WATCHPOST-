@@ -1,0 +1,15 @@
+
+name: Build PC app
+on: [push, workflow_dispatch]
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install pyinstaller segno
+      - run: pyinstaller --onefile --name Watchpost watchpost_pc.py
+      - uses: actions/upload-artifact@v4
+        with: { name: Watchpost-PC, path: dist/Watchpost.exe }
+ 
