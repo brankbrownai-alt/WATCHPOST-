@@ -1,0 +1,55 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Watchpost</title><style>
+@import url(https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap);
+:root{--bg:#0c2230;--panel:#143447;--ink:#eaf4f4;--dim:#8fb0bd;--live:#48d6b5;--alarm:#ffb230}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 18px}
+h1{font:700 22px 'Chakra Petch',sans-serif;margin:0 auto 0 0}
+button,input{font:inherit;border-radius:6px;border:1px solid #2d566d;background:var(--panel);color:var(--ink);padding:9px 13px}
+button{cursor:pointer}button:hover,button.on{border-color:var(--live)}
+</style><style>#grid{display:grid;gap:14px;padding:0 18px;grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr))}
+.cam{background:var(--panel);border:2px solid transparent;border-radius:8px;overflow:hidden}.cam.hit{border-color:var(--alarm)}
+.cam img{width:100%;aspect-ratio:4/3;object-fit:contain;background:#000;display:block}
+.cam div{display:flex;gap:6px;flex-wrap:wrap;padding:10px}.cam b{flex:1 0 100%;font:500 17px 'Chakra Petch',sans-serif}
+#log{display:flex;gap:10px;overflow-x:auto;padding:18px}#log figure{margin:0;color:var(--alarm)}#log img{width:160px;display:block}
+p{padding:0 18px;color:var(--dim)}</style>
+<header><h1>Watchpost</h1><button id=al>Turn on alerts</button></header>
+<p id=help></p><div id=qr style="margin:0 18px 14px;width:max-content;background:#fff;padding:8px"></div>
+<div id=grid></div><p>Motion snapshots (tap to save)</p><div id=log></div>
+<script>
+const $=i=>document.getElementById(i),tiles={};let alerts=false,ac,qrFor='';
+const el=(t,txt)=>{const e=document.createElement(t);if(txt)e.textContent=txt;return e};
+$('al').onclick=()=>{alerts=!alerts;ac=ac||new AudioContext();window.Notification&&Notification.requestPermission();
+ $('al').className=alerts?'on':'';$('al').textContent=alerts?'Alerts on':'Turn on alerts'};
+async function save(url,name){if(!window.Android){const a=el('a');a.href=url;a.download=name;a.click();return}
+ const b=await(await fetch(url)).blob(),r=new FileReader();r.onload=()=>Android.save(name,r.result.split(',')[1]);r.readAsDataURL(b)}
+function make(id){const t={d:el('section'),img:el('img'),b:el('b'),at:0},bar=el('div');t.d.className='cam';bar.append(t.b);
+ const btn=(n,f)=>{const x=el('button',n);x.onclick=()=>f(x);bar.append(x)};
+ for(const [n,c] of [['Siren','siren'],['Flip','flip'],['Torch','torch'],['Night','night']])
+  btn(n,()=>fetch(`/cmd?id=${id}&c=${c}`,{method:'POST'}));
+ btn('Photo',()=>save(t.img.src,t.b.textContent+'.jpg'));
+ btn('Record',x=>{if(t.rec){t.rec.stop();t.rec=null;x.textContent='Record';x.className='';return}
+  const c=el('canvas'),parts=[];c.width=t.img.naturalWidth;c.height=t.img.naturalHeight;
+  const g=c.getContext('2d'),tm=setInterval(()=>g.drawImage(t.img,0,0,c.width,c.height),100),r=new MediaRecorder(c.captureStream(10));
+  r.ondataavailable=e=>parts.push(e.data);
+  r.onstop=()=>{clearInterval(tm);save(URL.createObjectURL(new Blob(parts,{type:r.mimeType})),t.b.textContent+(r.mimeType.includes('mp4')?'.mp4':'.webm'))};
+  r.start();t.rec=r;x.textContent='Stop recording';x.className='on'});
+ t.d.append(t.img,bar);$('grid').append(t.d);return tiles[id]=t}
+function alarm(t){t.at=Date.now();const c=el('canvas');c.width=320;c.height=240;c.getContext('2d').drawImage(t.img,0,0,320,240);
+ const u=c.toDataURL('image/jpeg'),f=el('figure'),i=el('img'),time=new Date().toLocaleTimeString();i.src=u;
+ i.onclick=()=>save(u,'motion.jpg');f.append(i,el('figcaption',t.b.textContent+', '+time));$('log').prepend(f);
+ while($('log').children.length>30)$('log').lastChild.remove();
+ if(alerts){const o=ac.createOscillator();o.connect(ac.destination);o.start();o.stop(ac.currentTime+.25);
+  try{new Notification('Motion: '+t.b.textContent)}catch(e){}}}
+async function list(){try{const d=await (await fetch('/list')).json();
+ const urls=d.ips.map(i=>`http://${i}:8443`);
+ $('help').textContent=urls.length?'Camera phones: scan the code, or type '+d.ips.join(' or ')+'. PC viewing: open '+urls[0]:'Turn on Wi-Fi, hotspot or tethering.';
+ if(window.Android&&urls[0]&&urls.join()!=qrFor){qrFor=urls.join();let n=0;const q=el('img');q.width=180;q.src=Android.qr(urls[0]);
+  q.onclick=()=>q.src=Android.qr(urls[++n%urls.length]);$('qr').replaceChildren(q)}
+ for(const c of d.cams){const t=tiles[c.id]||make(c.id);t.b.textContent=c.name+(c.live?'':' (offline)');
+  t.d.classList.toggle('hit',c.motion&&c.live);
+  if(c.live){t.img.onload=()=>{if(c.motion&&Date.now()-t.at>10000)alarm(t)};t.img.src=`/f?id=${c.id}&t=${Date.now()}`}}
+ }catch(e){$('help').textContent='Hub is not answering. Check that cctv.py is running.'}
+ setTimeout(list,300)}
+list();
+</script>

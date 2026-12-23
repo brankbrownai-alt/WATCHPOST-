@@ -1,0 +1,46 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Watchpost</title><style>
+@import url(https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap);
+:root{--bg:#0c2230;--panel:#143447;--ink:#eaf4f4;--dim:#8fb0bd;--live:#48d6b5;--alarm:#ffb230}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 18px}
+h1{font:700 22px 'Chakra Petch',sans-serif;margin:0 auto 0 0}
+button,input{font:inherit;border-radius:6px;border:1px solid #2d566d;background:var(--panel);color:var(--ink);padding:9px 13px}
+button{cursor:pointer}button:hover,button.on{border-color:var(--live)}
+</style><style>video{width:100%;max-height:68vh;background:#000;object-fit:contain}
+body.dim video{opacity:.04}</style>
+<header><h1>Camera</h1><input id=nm placeholder="Camera name"><button id=go>Start camera</button>
+<button id=dim>Dim screen</button></header><video id=v playsinline muted></video><header id=st>Not streaming</header>
+<canvas id=c hidden></canvas><script>
+const $=i=>document.getElementById(i), id=Math.random().toString(36).slice(2,9);
+let facing='environment',stream,prev,night=false,torch=false,ac,osc,running=false,last=0;
+$('nm').value=localStorage.n||'Room 1';
+async function open(){stream&&stream.getTracks().forEach(t=>t.stop());
+ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:640},audio:false});
+ $('v').srcObject=stream;await $('v').play()}
+function siren(){if(osc){osc.stop();osc=null;return}
+ osc=ac.createOscillator();const l=ac.createOscillator(),g=ac.createGain();
+ osc.type='square';osc.frequency.value=900;l.frequency.value=3;g.gain.value=350;
+ l.connect(g).connect(osc.frequency);osc.connect(ac.destination);l.start();osc.start()}
+async function run(c){
+ if(c=='siren')siren();if(c=='flip'){facing=facing=='user'?'environment':'user';await open()}
+ if(c=='night')night=!night;
+ if(c=='torch'){torch=!torch;stream.getVideoTracks()[0].applyConstraints({advanced:[{torch}]}).catch(()=>{})}}
+function moved(x){const s=document.createElement('canvas');s.width=64;s.height=48;
+ const g=s.getContext('2d');g.drawImage(x,0,0,64,48);const d=g.getImageData(0,0,64,48).data;
+ let n=0;if(prev)for(let i=0;i<d.length;i+=4)if(Math.abs(d[i+1]-prev[i+1])>30)n++;prev=d;return n>90}
+async function loop(){const v=$('v'),c=$('c');
+ try{c.width=v.videoWidth;c.height=v.videoHeight;const g=c.getContext('2d');
+  g.filter=night?'brightness(2.4) contrast(1.2)':'none';g.drawImage(v,0,0);
+  if(moved(c))last=Date.now();
+  const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.55));
+  const r=await fetch(`${Android.hub()}/frame?id=${id}&m=${Date.now()-last<1500?1:0}&name=${encodeURIComponent($('nm').value)}`,{method:'POST',body:b});
+  for(const x of await r.json())await run(x);
+  $('st').textContent='Streaming. Keep this page open and the phone charging.'
+ }catch(e){$('st').textContent='Lost the hub, retrying'}
+ setTimeout(loop,120)}
+$('go').onclick=async()=>{if(running)return;try{ac=new AudioContext();await open();
+ running=true;localStorage.n=$('nm').value;navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{});loop()}
+ catch(e){$('st').textContent='Camera blocked: '+e.message+'. Use the https address and allow access.'}};
+$('dim').onclick=()=>document.body.classList.toggle('dim');
+</script>
